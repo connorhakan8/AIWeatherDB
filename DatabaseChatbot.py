@@ -85,7 +85,7 @@ class DatabaseChatbot:
             raise ValueError("Invalid mode. Choose 'manual' or 'discover'.")
 
         self.chat = self.client.chats.create(
-            model="gemini-2.5-flash-lite",
+            model="gemini-3.5-flash-lite",
             config=types.GenerateContentConfig(
                 system_instruction=instruction,
                 tools=db_tools,

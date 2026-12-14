@@ -1,8 +1,7 @@
-# run_test.py
+# aiTest.py
 
-from google import genai
-from google.genai import types
 import os
+import anthropic
 # Import the chatbot class we just created
 from DatabaseChatbot import DatabaseChatbot
 # We only need close_connection from dbconnectors for the final cleanup
@@ -27,11 +26,11 @@ try:
 
 
 
-    # 2. Initialize the Evaluator Chatbot
-    print("Initializing Evaluator Chatbot...")
-    evaluator_client = genai.Client(api_key=os.environ["GOOGLE_API_KEY"])
+    # 2. Initialize the Evaluator Chatbot (Claude)
+    print("Initializing Claude Evaluator...")
+    evaluator_client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
 
-    evaluator_instruction = """You are an AI agent designed to evaluate responses to the following questions. Give points according to the rubric below for the first option that matches.
+    evaluator_instruction = """You are an AI agent designed to evaluate an LLM's responses to the 4 questions below. You will receive all 4 questions and the LLM's answers in a single message. Give points according to the rubric below for the first option that matches.
     If it doesn't match any option, give no credit.
     EXAMPLES: if there is a full credit and half credit, first see if it matches the full credit criteria. If it does, give full credit
     and do not consider any other credit options. But if the answer doesn't match the full credit criteria, check the half credit criteria. If it matches that, give half credit without
@@ -72,44 +71,40 @@ try:
      Tally up the points for each question. Report points that the LLM did not get and provide a reason for not doing so. If the LLM gets at least a 9/10, it passes, otherwise it fails. 
      """
 
-    evaluator_chat = evaluator_client.chats.create(
-        model="gemini-2.5-flash",
-        config=types.GenerateContentConfig(
-            system_instruction=evaluator_instruction
-        ),
-    )
-    print("Evaluator Chatbot initialized.")
+    print("Claude Evaluator initialized.")
     print("\n--- 🤖 Starting Automated Test 🤖 ---")
 
-    # 3. Start the automated conversation loop
+    # 3. Query the Database Chatbot directly for all 4 questions
+    questions = [
+        "On September 1, 2017, how high did it get in Redwood City?",
+        'How far away are "REDWOOD CITY, CA US" and "HALF MOON BAY, CA US" from each other?',
+        'What is the average high in "REDWOOD CITY, CA US"? What about "HALF MOON BAY, CA US?"',
+        "What can explain the difference between the two places?",
+    ]
 
-    # This is the first message your original aiTest.py script sent.
-    # We will use this to kick off the conversation.
-    next_message_to_evaluator = "Ask the questions"
-
-    while True:
-        # Send the current message (either the initial prompt or an answer) to the evaluator
+    transcript = []
+    for i, question in enumerate(questions, start=1):
         print("\n---------------------------------")
-        print(f"➡️  [To Evaluator]:\n{next_message_to_evaluator}")
-        evaluator_response = evaluator_chat.send_message(next_message_to_evaluator)
-        evaluator_text = evaluator_response.text
-        print(f"\n⬅️  [From Evaluator]:\n{evaluator_text}")
-
-        # Check if the evaluator is done (e.g., it gave a pass/fail)
-        if "pass" in evaluator_text.lower() or "fail" in evaluator_text.lower() or "final report" in evaluator_text.lower():
-            print("\n--- ✅ Test Complete ---")
-            break  # Exit the loop
-
-        # If not done, assume the evaluator's response is a question
-        question = evaluator_text
-
-        # Send the evaluator's question to the database chatbot
-        print(f"\n➡️  [To Database Chatbot]: (Asking question...)")
+        print(f"➡️  [Question {i} to Database Chatbot]: {question}")
         db_answer = db_chatbot.ask_question(question)
         print(f"\n⬅️  [From Database Chatbot]:\n{db_answer}")
+        transcript.append(f"Question {i}: {question}\nAnswer {i}: {db_answer}")
 
-        # The database chatbot's answer is now the *next* message we'll send to the evaluator
-        next_message_to_evaluator = db_answer
+    # 4. Send all 4 Q&A pairs to Claude in a single grading call
+    print("\n---------------------------------")
+    print("➡️  [To Claude Evaluator]: Grading all responses...")
+    grading_prompt = "\n\n".join(transcript)
+    evaluator_response = evaluator_client.messages.create(
+        model="claude-sonnet-5-5",
+        max_tokens=1500,
+        system=evaluator_instruction,
+        messages=[{"role": "user", "content": grading_prompt}],
+    )
+    evaluator_text = "".join(
+        block.text for block in evaluator_response.content if block.type == "text"
+    )
+    print(f"\n⬅️  [Final Report from Claude Evaluator]:\n{evaluator_text}")
+    print("\n--- ✅ Test Complete ---")
 
         # The loop repeats, sending the answer to the evaluator for grading
 
